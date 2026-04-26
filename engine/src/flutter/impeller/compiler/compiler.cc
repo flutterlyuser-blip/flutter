@@ -363,6 +363,11 @@ Compiler::Compiler(const std::shared_ptr<const fml::Mapping>& source_mapping,
 
       spirv_options.target = target;
       spirv_options.macro_definitions.push_back("IMPELLER_GRAPHICS_BACKEND");
+      if (source_options.target_platform == TargetPlatform::kRuntimeStageGLES ||
+          source_options.target_platform ==
+              TargetPlatform::kRuntimeStageGLES3) {
+        spirv_options.macro_definitions.push_back("IMPELLER_TARGET_OPENGLES");
+      }
     } break;
     case TargetPlatform::kSkSL: {
       SPIRVCompilerTargetEnv target;
@@ -520,7 +525,7 @@ static std::string JoinStrings(std::vector<std::string> items,
 
 std::string Compiler::GetDependencyNames(const std::string& separator) const {
   std::vector<std::string> dependencies = included_file_names_;
-  dependencies.push_back(options_.file_name);
+  dependencies.push_back(Utf8FromPath(options_.file_name));
   return JoinStrings(dependencies, separator);
 }
 

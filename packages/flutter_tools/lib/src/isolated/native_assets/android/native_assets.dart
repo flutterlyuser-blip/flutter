@@ -2,8 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import 'package:native_assets_builder/native_assets_builder.dart';
-import 'package:native_assets_cli/code_assets_builder.dart';
+import 'package:code_assets/code_assets.dart';
+import 'package:hooks_runner/hooks_runner.dart';
 
 import '../../../android/android_sdk.dart';
 import '../../../android/gradle_utils.dart';
@@ -22,10 +22,10 @@ Future<void> copyNativeCodeAssetsAndroid(
   FileSystem fileSystem,
 ) async {
   assert(assetTargetLocations.isNotEmpty);
-  final List<String> jniArchDirs = <String>[
+  final jniArchDirs = <String>[
     for (final AndroidArch androidArch in AndroidArch.values) androidArch.archName,
   ];
-  for (final String jniArchDir in jniArchDirs) {
+  for (final jniArchDir in jniArchDirs) {
     final Uri archUri = buildUri.resolve('jniLibs/lib/$jniArchDir/');
     await fileSystem.directory(archUri).create(recursive: true);
   }
@@ -46,7 +46,6 @@ Architecture getNativeAndroidArchitecture(AndroidArch androidArch) {
   return switch (androidArch) {
     AndroidArch.armeabi_v7a => Architecture.arm,
     AndroidArch.arm64_v8a => Architecture.arm64,
-    AndroidArch.x86 => Architecture.ia32,
     AndroidArch.x86_64 => Architecture.x64,
   };
 }
@@ -56,7 +55,6 @@ AndroidArch _getAndroidArch(Architecture architecture) {
   return switch (architecture) {
     Architecture.arm => AndroidArch.armeabi_v7a,
     Architecture.arm64 => AndroidArch.arm64_v8a,
-    Architecture.ia32 => AndroidArch.x86,
     Architecture.x64 => AndroidArch.x86_64,
     Architecture.riscv64 => throwToolExit('Android RISC-V not yet supported.'),
     _ => throwToolExit('Invalid architecture: $architecture.'),
@@ -94,12 +92,11 @@ KernelAsset _targetLocationAndroid(FlutterCodeAsset asset) {
 
 /// Looks the NDK clang compiler tools.
 ///
-/// Tool-exits if the NDK cannot be found.
+/// Returns `null` if the NDK cannot be found.
 ///
-/// Should only be invoked if a native assets build is performed. If the native
-/// assets feature is disabled, or none of the packages have native assets, a
-/// missing NDK is okay.
-Future<CCompilerConfig> cCompilerConfigAndroid() async {
+/// Typically the Flutter Gradle Plugin will install an NDK. This method will
+/// return the newest NDK if multiple NDKs are found on the system.
+Future<CCompilerConfig?> cCompilerConfigAndroid() async {
   final AndroidSdk? androidSdk = AndroidSdk.locateAndroidSdk();
   if (androidSdk == null) {
     throwToolExit('Android SDK could not be found.');
@@ -108,13 +105,9 @@ Future<CCompilerConfig> cCompilerConfigAndroid() async {
   final Uri? archiver = _toOptionalFileUri(androidSdk.getNdkArPath());
   final Uri? linker = _toOptionalFileUri(androidSdk.getNdkLdPath());
   if (compiler == null || archiver == null || linker == null) {
-    throwToolExit('Android NDK Clang could not be found.');
+    return null;
   }
-  final CCompilerConfig result = CCompilerConfig(
-    compiler: compiler,
-    archiver: archiver,
-    linker: linker,
-  );
+  final result = CCompilerConfig(compiler: compiler, archiver: archiver, linker: linker);
   return result;
 }
 

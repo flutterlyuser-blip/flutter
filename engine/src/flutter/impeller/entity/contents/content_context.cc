@@ -4,6 +4,7 @@
 
 #include "impeller/entity/contents/content_context.h"
 
+#include <format>
 #include <memory>
 #include <utility>
 
@@ -17,6 +18,7 @@
 #include "impeller/entity/entity.h"
 #include "impeller/entity/render_target_cache.h"
 #include "impeller/renderer/command_buffer.h"
+#include "impeller/renderer/pipeline.h"
 #include "impeller/renderer/pipeline_descriptor.h"
 #include "impeller/renderer/pipeline_library.h"
 #include "impeller/renderer/render_target.h"
@@ -27,6 +29,56 @@
 namespace impeller {
 
 namespace {
+
+/// A generic version of `Variants` which mostly exists to reduce code size.
+class GenericVariants {
+ public:
+  void Set(const ContentContextOptions& options,
+           std::unique_ptr<GenericRenderPipelineHandle> pipeline) {
+    uint64_t p_key = options.ToKey();
+    for (const auto& [key, pipeline] : pipelines_) {
+      if (key == p_key) {
+        return;
+      }
+    }
+    pipelines_.push_back(std::make_pair(p_key, std::move(pipeline)));
+  }
+
+  void SetDefault(const ContentContextOptions& options,
+                  std::unique_ptr<GenericRenderPipelineHandle> pipeline) {
+    default_options_ = options;
+    if (pipeline) {
+      Set(options, std::move(pipeline));
+    }
+  }
+
+  GenericRenderPipelineHandle* Get(const ContentContextOptions& options) const {
+    uint64_t p_key = options.ToKey();
+    for (const auto& [key, pipeline] : pipelines_) {
+      if (key == p_key) {
+        return pipeline.get();
+      }
+    }
+    return nullptr;
+  }
+
+  void SetDefaultDescriptor(std::optional<PipelineDescriptor> desc) {
+    desc_ = std::move(desc);
+  }
+
+  size_t GetPipelineCount() const { return pipelines_.size(); }
+
+  bool IsDefault(const ContentContextOptions& opts) {
+    return default_options_.has_value() &&
+           opts.ToKey() == default_options_.value().ToKey();
+  }
+
+ protected:
+  std::optional<PipelineDescriptor> desc_;
+  std::optional<ContentContextOptions> default_options_;
+  std::vector<std::pair<uint64_t, std::unique_ptr<GenericRenderPipelineHandle>>>
+      pipelines_;
+};
 
 /// Holds multiple Pipelines associated with the same PipelineHandle types.
 ///
@@ -42,7 +94,7 @@ namespace {
 ///  - impeller::RenderPipelineHandle<> - The type of objects this typically
 ///    contains.
 template <class PipelineHandleT>
-class Variants {
+class Variants : public GenericVariants {
   static_assert(
       ShaderStageCompatibilityChecker<
           typename PipelineHandleT::VertexShader,
@@ -55,36 +107,25 @@ class Variants {
 
   void Set(const ContentContextOptions& options,
            std::unique_ptr<PipelineHandleT> pipeline) {
-    uint64_t p_key = options.ToKey();
-    for (const auto& [key, pipeline] : pipelines_) {
-      if (key == p_key) {
-        return;
-      }
-    }
-    pipelines_.push_back(std::make_pair(p_key, std::move(pipeline)));
+    GenericVariants::Set(options, std::move(pipeline));
   }
 
   void SetDefault(const ContentContextOptions& options,
                   std::unique_ptr<PipelineHandleT> pipeline) {
-    default_options_ = options;
-    if (pipeline) {
-      Set(options, std::move(pipeline));
-    }
-  }
-
-  void SetDefaultDescriptor(std::optional<PipelineDescriptor> desc) {
-    desc_ = std::move(desc);
+    GenericVariants::SetDefault(options, std::move(pipeline));
   }
 
   void CreateDefault(const Context& context,
                      const ContentContextOptions& options,
                      const std::vector<Scalar>& constants = {}) {
-    auto desc = PipelineHandleT::Builder::MakeDefaultPipelineDescriptor(
-        context, constants);
+    std::optional<PipelineDescriptor> desc =
+        PipelineHandleT::Builder::MakeDefaultPipelineDescriptor(context,
+                                                                constants);
     if (!desc.has_value()) {
       VALIDATION_LOG << "Failed to create default pipeline.";
       return;
     }
+    context.GetPipelineLibrary()->LogPipelineCreation(*desc);
     options.ApplyToPipelineDescriptor(*desc);
     desc_ = desc;
     if (context.GetFlags().lazy_shader_mode) {
@@ -96,18 +137,7 @@ class Variants {
   }
 
   PipelineHandleT* Get(const ContentContextOptions& options) const {
-    uint64_t p_key = options.ToKey();
-    for (const auto& [key, pipeline] : pipelines_) {
-      if (key == p_key) {
-        return pipeline.get();
-      }
-    }
-    return nullptr;
-  }
-
-  bool IsDefault(const ContentContextOptions& opts) {
-    return default_options_.has_value() &&
-           opts.ToKey() == default_options_.value().ToKey();
+    return static_cast<PipelineHandleT*>(GenericVariants::Get(options));
   }
 
   PipelineHandleT* GetDefault(const Context& context) {
@@ -120,16 +150,11 @@ class Variants {
     }
     SetDefault(default_options_.value(), std::make_unique<PipelineHandleT>(
                                              context, desc_, /*async=*/false));
+    // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
     return Get(default_options_.value());
   }
 
-  size_t GetPipelineCount() const { return pipelines_.size(); }
-
  private:
-  std::optional<PipelineDescriptor> desc_;
-  std::optional<ContentContextOptions> default_options_;
-  std::vector<std::pair<uint64_t, std::unique_ptr<PipelineHandleT>>> pipelines_;
-
   Variants(const Variants&) = delete;
 
   Variants& operator=(const Variants&) = delete;
@@ -167,8 +192,7 @@ RenderPipelineHandleT* CreateIfNeeded(
       /*async=*/false, [&opts, variants_count = container.GetPipelineCount()](
                            PipelineDescriptor& desc) {
         opts.ApplyToPipelineDescriptor(desc);
-        desc.SetLabel(
-            SPrintF("%s V#%zu", desc.GetLabel().data(), variants_count));
+        desc.SetLabel(std::format("{} V#{}", desc.GetLabel(), variants_count));
       });
   std::unique_ptr<RenderPipelineHandleT> variant =
       std::make_unique<RenderPipelineHandleT>(std::move(variant_future));
@@ -207,6 +231,7 @@ struct ContentContext::Pipelines {
   Variants<BlendScreenPipeline> blend_screen;
   Variants<BlendSoftLightPipeline> blend_softlight;
   Variants<BorderMaskBlurPipeline> border_mask_blur;
+  Variants<CirclePipeline> circle;
   Variants<ClipPipeline> clip;
   Variants<ColorMatrixColorFilterPipeline> color_matrix_color_filter;
   Variants<ConicalGradientFillConicalPipeline> conical_gradient_fill;
@@ -264,12 +289,15 @@ struct ContentContext::Pipelines {
   Variants<RadialGradientSSBOFillPipeline> radial_gradient_ssbo_fill;
   Variants<RadialGradientUniformFillPipeline> radial_gradient_uniform_fill;
   Variants<RRectBlurPipeline> rrect_blur;
+  Variants<RSuperellipseBlurPipeline> rsuperellipse_blur;
+  Variants<ShadowVerticesShader> shadow_vertices_;
   Variants<SolidFillPipeline> solid_fill;
   Variants<SrgbToLinearFilterPipeline> srgb_to_linear_filter;
   Variants<SweepGradientFillPipeline> sweep_gradient_fill;
   Variants<SweepGradientSSBOFillPipeline> sweep_gradient_ssbo_fill;
   Variants<SweepGradientUniformFillPipeline> sweep_gradient_uniform_fill;
   Variants<TextureDownsamplePipeline> texture_downsample;
+  Variants<TextureDownsampleBoundedPipeline> texture_downsample_bounded;
   Variants<TexturePipeline> texture;
   Variants<TextureStrictSrcPipeline> texture_strict_src;
   Variants<TiledTexturePipeline> tiled_texture;
@@ -277,10 +305,14 @@ struct ContentContext::Pipelines {
   Variants<VerticesUber2Shader> vertices_uber_2_;
   Variants<YUVToRGBFilterPipeline> yuv_to_rgb_filter;
 
-#ifdef IMPELLER_ENABLE_OPENGLES
+// Web doesn't support external texture OpenGL extensions
+#if defined(IMPELLER_ENABLE_OPENGLES) && !defined(FML_OS_EMSCRIPTEN)
   Variants<TiledTextureExternalPipeline> tiled_texture_external;
-  Variants<TextureDownsampleGlesPipeline> texture_downsample_gles;
   Variants<TiledTextureUvExternalPipeline> tiled_texture_uv_external;
+#endif
+
+#if defined(IMPELLER_ENABLE_OPENGLES)
+  Variants<TextureDownsampleGlesPipeline> texture_downsample_gles;
 #endif  // IMPELLER_ENABLE_OPENGLES
   // clang-format on
 };
@@ -443,6 +475,12 @@ void ContentContextOptions::ApplyToPipelineDescriptor(
         front_stencil.stencil_failure = StencilOperation::kDecrementWrap;
         desc.SetStencilAttachmentDescriptors(front_stencil);
         break;
+      case StencilMode::kStencilIncrementAll:
+        // The stencil ref should be 0 on commands that use this mode.
+        front_stencil.stencil_compare = CompareFunction::kEqual;
+        front_stencil.depth_stencil_pass = StencilOperation::kIncrementWrap;
+        desc.SetStencilAttachmentDescriptors(front_stencil);
+        break;
       case StencilMode::kCoverCompare:
         // The stencil ref should be 0 on commands that use this mode.
         front_stencil.stencil_compare = CompareFunction::kNotEqual;
@@ -454,17 +492,6 @@ void ContentContextOptions::ApplyToPipelineDescriptor(
         // The stencil ref should be 0 on commands that use this mode.
         front_stencil.stencil_compare = CompareFunction::kEqual;
         front_stencil.stencil_failure = StencilOperation::kSetToReferenceValue;
-        desc.SetStencilAttachmentDescriptors(front_stencil);
-        break;
-      case StencilMode::kOverdrawPreventionIncrement:
-        front_stencil.stencil_compare = CompareFunction::kEqual;
-        front_stencil.depth_stencil_pass = StencilOperation::kIncrementClamp;
-        desc.SetStencilAttachmentDescriptors(front_stencil);
-        break;
-      case StencilMode::kOverdrawPreventionRestore:
-        front_stencil.stencil_compare = CompareFunction::kLess;
-        front_stencil.depth_stencil_pass =
-            StencilOperation::kSetToReferenceValue;
         desc.SetStencilAttachmentDescriptors(front_stencil);
         break;
     }
@@ -527,18 +554,31 @@ ContentContext::ContentContext(
       lazy_glyph_atlas_(
           std::make_shared<LazyGlyphAtlas>(std::move(typographer_context))),
       pipelines_(new Pipelines()),
-      tessellator_(std::make_shared<Tessellator>()),
+      tessellator_(std::make_shared<Tessellator>(
+          context_->GetCapabilities()->Supports32BitPrimitiveIndices())),
       render_target_cache_(render_target_allocator == nullptr
                                ? std::make_shared<RenderTargetCache>(
                                      context_->GetResourceAllocator())
                                : std::move(render_target_allocator)),
-      host_buffer_(HostBuffer::Create(context_->GetResourceAllocator(),
-                                      context_->GetIdleWaiter())),
+      data_host_buffer_(HostBuffer::Create(
+          context_->GetResourceAllocator(),
+          context_->GetIdleWaiter(),
+          context_->GetCapabilities()->GetMinimumUniformAlignment())),
       text_shadow_cache_(std::make_unique<TextShadowCache>()) {
   if (!context_ || !context_->IsValid()) {
     return;
   }
 
+  // On most backends, indexes and other data can be allocated into the same
+  // buffers. However, some backends (namely WebGL) require indexes used in
+  // indexed draws to be allocated separately from other data. For those
+  // backends, we allocate a separate host buffer just for indexes.
+  indexes_host_buffer_ =
+      context_->GetCapabilities()->NeedsPartitionedHostBuffer()
+          ? HostBuffer::Create(
+                context_->GetResourceAllocator(), context_->GetIdleWaiter(),
+                context_->GetCapabilities()->GetMinimumUniformAlignment())
+          : data_host_buffer_;
   {
     TextureDescriptor desc;
     desc.storage_mode = StorageMode::kDevicePrivate;
@@ -550,8 +590,8 @@ ContentContext::ContentContext(
     std::shared_ptr<CommandBuffer> cmd_buffer =
         GetContext()->CreateCommandBuffer();
     std::shared_ptr<BlitPass> blit_pass = cmd_buffer->CreateBlitPass();
-    HostBuffer& host_buffer = GetTransientsBuffer();
-    BufferView buffer_view = host_buffer.Emplace(data);
+    HostBuffer& data_host_buffer = GetTransientsDataBuffer();
+    BufferView buffer_view = data_host_buffer.Emplace(data);
     blit_pass->AddCopy(buffer_view, empty_texture_);
 
     if (!blit_pass->EncodeCommands() || !GetContext()
@@ -593,6 +633,7 @@ ContentContext::ContentContext(
     pipelines_->texture.CreateDefault(*context_, options);
     pipelines_->fast_gradient.CreateDefault(*context_, options);
     pipelines_->line.CreateDefault(*context_, options);
+    pipelines_->circle.CreateDefault(*context_, options);
 
     if (context_->GetCapabilities()->SupportsSSBO()) {
       pipelines_->linear_gradient_ssbo_fill.CreateDefault(*context_, options);
@@ -661,7 +702,11 @@ ContentContext::ContentContext(
     }
     pipelines_->texture_downsample.CreateDefault(
         *context_, options_no_msaa_no_depth_stencil);
+    pipelines_->texture_downsample_bounded.CreateDefault(
+        *context_, options_no_msaa_no_depth_stencil);
     pipelines_->rrect_blur.CreateDefault(*context_, options_trianglestrip);
+    pipelines_->rsuperellipse_blur.CreateDefault(*context_,
+                                                 options_trianglestrip);
     pipelines_->texture_strict_src.CreateDefault(*context_, options);
     pipelines_->tiled_texture.CreateDefault(*context_, options,
                                             {supports_decal});
@@ -671,6 +716,7 @@ ContentContext::ContentContext(
                                                options_trianglestrip);
     pipelines_->color_matrix_color_filter.CreateDefault(*context_,
                                                         options_trianglestrip);
+    pipelines_->shadow_vertices_.CreateDefault(*context_, options);
     pipelines_->vertices_uber_1_.CreateDefault(*context_, options,
                                                {supports_decal});
     pipelines_->vertices_uber_2_.CreateDefault(*context_, options,
@@ -812,17 +858,19 @@ ContentContext::ContentContext(
                                                   options_trianglestrip);
   pipelines_->yuv_to_rgb_filter.CreateDefault(*context_, options_trianglestrip);
 
-#if defined(IMPELLER_ENABLE_OPENGLES)
   if (GetContext()->GetBackendType() == Context::BackendType::kOpenGLES) {
-#if !defined(FML_OS_MACOSX)
-    // GLES only shader that is unsupported on macOS.
+#if defined(IMPELLER_ENABLE_OPENGLES) && !defined(FML_OS_MACOSX) && \
+    !defined(FML_OS_EMSCRIPTEN)
+    // GLES only shader that is unsupported on macOS and web.
     pipelines_->tiled_texture_external.CreateDefault(*context_, options);
     pipelines_->tiled_texture_uv_external.CreateDefault(*context_, options);
 #endif  // !defined(FML_OS_MACOSX)
+
+#if defined(IMPELLER_ENABLE_OPENGLES)
     pipelines_->texture_downsample_gles.CreateDefault(*context_,
                                                       options_trianglestrip);
-  }
 #endif  // IMPELLER_ENABLE_OPENGLES
+  }
 
   is_valid_ = true;
   InitializeCommonlyUsedShadersIfNeeded();
@@ -855,9 +903,17 @@ fml::StatusOr<RenderTarget> ContentContext::MakeSubpass(
 
   if (context->GetCapabilities()->SupportsOffscreenMSAA() && msaa_enabled) {
     subpass_target = GetRenderTargetCache()->CreateOffscreenMSAA(
-        *context, texture_size,
-        /*mip_count=*/mip_count, label,
-        RenderTarget::kDefaultColorAttachmentConfigMSAA, depth_stencil_config);
+        /*context=*/*context,
+        /*size=*/texture_size,
+        /*mip_count=*/mip_count,
+        /*label=*/label,
+        /*color_attachment_config=*/
+        RenderTarget::kDefaultColorAttachmentConfigMSAA,
+        /*stencil_attachment_config=*/depth_stencil_config,
+        /*existing_color_msaa_texture=*/nullptr,
+        /*existing_color_resolve_texture=*/nullptr,
+        /*existing_depth_stencil_texture=*/nullptr,
+        /*target_pixel_format=*/std::nullopt);
   } else {
     subpass_target = GetRenderTargetCache()->CreateOffscreen(
         *context, texture_size,
@@ -933,6 +989,13 @@ PipelineRef ContentContext::GetCachedRuntimeEffectPipeline(
 
 void ContentContext::ClearCachedRuntimeEffectPipeline(
     const std::string& unique_entrypoint_name) const {
+#ifdef IMPELLER_DEBUG
+  // destroying in-use pipleines is a validation error.
+  const auto& idle_waiter = GetContext()->GetIdleWaiter();
+  if (idle_waiter) {
+    idle_waiter->WaitIdle();
+  }
+#endif  // IMPELLER_DEBUG
   for (auto it = runtime_effect_pipelines_.begin();
        it != runtime_effect_pipelines_.end();) {
     if (it->first.unique_entrypoint_name == unique_entrypoint_name) {
@@ -940,6 +1003,17 @@ void ContentContext::ClearCachedRuntimeEffectPipeline(
     } else {
       it++;
     }
+  }
+}
+
+void ContentContext::ResetTransientsBuffers() {
+  data_host_buffer_->Reset();
+
+  // We should only reset the indexes host buffer if it is actually different
+  // from the data host buffer. Otherwise we'll end up resetting the same host
+  // buffer twice.
+  if (data_host_buffer_ != indexes_host_buffer_) {
+    indexes_host_buffer_->Reset();
   }
 }
 
@@ -1055,6 +1129,11 @@ PipelineRef ContentContext::GetConicalGradientFillPipeline(
 PipelineRef ContentContext::GetRRectBlurPipeline(
     ContentContextOptions opts) const {
   return GetPipeline(this, pipelines_->rrect_blur, opts);
+}
+
+PipelineRef ContentContext::GetRSuperellipseBlurPipeline(
+    ContentContextOptions opts) const {
+  return GetPipeline(this, pipelines_->rsuperellipse_blur, opts);
 }
 
 PipelineRef ContentContext::GetSweepGradientFillPipeline(
@@ -1336,6 +1415,11 @@ PipelineRef ContentContext::GetDownsamplePipeline(
   return GetPipeline(this, pipelines_->texture_downsample, opts);
 }
 
+PipelineRef ContentContext::GetDownsampleBoundedPipeline(
+    ContentContextOptions opts) const {
+  return GetPipeline(this, pipelines_->texture_downsample_bounded, opts);
+}
+
 PipelineRef ContentContext::GetFramebufferBlendColorPipeline(
     ContentContextOptions opts) const {
   FML_DCHECK(GetDeviceCapabilities().SupportsFramebufferFetch());
@@ -1426,6 +1510,11 @@ PipelineRef ContentContext::GetFramebufferBlendSoftLightPipeline(
   return GetPipeline(this, pipelines_->framebuffer_blend_softlight, opts);
 }
 
+PipelineRef ContentContext::GetDrawShadowVerticesPipeline(
+    ContentContextOptions opts) const {
+  return GetPipeline(this, pipelines_->shadow_vertices_, opts);
+}
+
 PipelineRef ContentContext::GetDrawVerticesUberPipeline(
     BlendMode blend_mode,
     ContentContextOptions opts) const {
@@ -1436,14 +1525,22 @@ PipelineRef ContentContext::GetDrawVerticesUberPipeline(
   }
 }
 
+PipelineRef ContentContext::GetCirclePipeline(
+    ContentContextOptions opts) const {
+  return GetPipeline(this, pipelines_->circle, opts);
+}
+
 PipelineRef ContentContext::GetLinePipeline(ContentContextOptions opts) const {
   return GetPipeline(this, pipelines_->line, opts);
 }
 
 #ifdef IMPELLER_ENABLE_OPENGLES
-PipelineRef ContentContext::GetDownsampleTextureGlesPipeline(
+
+#if !defined(FML_OS_EMSCRIPTEN)
+PipelineRef ContentContext::GetTiledTextureUvExternalPipeline(
     ContentContextOptions opts) const {
-  return GetPipeline(this, pipelines_->texture_downsample_gles, opts);
+  FML_DCHECK(GetContext()->GetBackendType() == Context::BackendType::kOpenGLES);
+  return GetPipeline(this, pipelines_->tiled_texture_uv_external, opts);
 }
 
 PipelineRef ContentContext::GetTiledTextureExternalPipeline(
@@ -1451,12 +1548,13 @@ PipelineRef ContentContext::GetTiledTextureExternalPipeline(
   FML_DCHECK(GetContext()->GetBackendType() == Context::BackendType::kOpenGLES);
   return GetPipeline(this, pipelines_->tiled_texture_external, opts);
 }
+#endif
 
-PipelineRef ContentContext::GetTiledTextureUvExternalPipeline(
+PipelineRef ContentContext::GetDownsampleTextureGlesPipeline(
     ContentContextOptions opts) const {
-  FML_DCHECK(GetContext()->GetBackendType() == Context::BackendType::kOpenGLES);
-  return GetPipeline(this, pipelines_->tiled_texture_uv_external, opts);
+  return GetPipeline(this, pipelines_->texture_downsample_gles, opts);
 }
+
 #endif  // IMPELLER_ENABLE_OPENGLES
 
 }  // namespace impeller

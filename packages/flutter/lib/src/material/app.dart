@@ -871,10 +871,9 @@ class MaterialScrollBehavior extends ScrollBehavior {
   Widget buildOverscrollIndicator(BuildContext context, Widget child, ScrollableDetails details) {
     // When modifying this function, consider modifying the implementation in
     // the base class ScrollBehavior as well.
-    final AndroidOverscrollIndicator indicator =
-        Theme.of(context).useMaterial3
-            ? AndroidOverscrollIndicator.stretch
-            : AndroidOverscrollIndicator.glow;
+    final AndroidOverscrollIndicator indicator = Theme.of(context).useMaterial3
+        ? AndroidOverscrollIndicator.stretch
+        : AndroidOverscrollIndicator.glow;
     switch (getPlatform(context)) {
       case TargetPlatform.iOS:
       case TargetPlatform.linux:
@@ -936,12 +935,20 @@ class _MaterialAppState extends State<MaterialApp> {
   Widget _exitWidgetSelectionButtonBuilder(
     BuildContext context, {
     required VoidCallback onPressed,
+<<<<<<< HEAD
     required String semanticLabel,
+=======
+    required String semanticsLabel,
+>>>>>>> cc0734ac716fbb8b90f3f9db8020958b1553afa7
     required GlobalKey key,
   }) {
     return _MaterialInspectorButton.filled(
       onPressed: onPressed,
+<<<<<<< HEAD
       semanticLabel: semanticLabel,
+=======
+      semanticsLabel: semanticsLabel,
+>>>>>>> cc0734ac716fbb8b90f3f9db8020958b1553afa7
       icon: Icons.close,
       isDarkTheme: _isDarkTheme(context),
       buttonKey: key,
@@ -951,6 +958,7 @@ class _MaterialAppState extends State<MaterialApp> {
   Widget _moveExitWidgetSelectionButtonBuilder(
     BuildContext context, {
     required VoidCallback onPressed,
+<<<<<<< HEAD
     required String semanticLabel,
     bool isLeftAligned = true,
   }) {
@@ -958,6 +966,15 @@ class _MaterialAppState extends State<MaterialApp> {
       onPressed: onPressed,
       semanticLabel: semanticLabel,
       icon: isLeftAligned ? Icons.arrow_right : Icons.arrow_left,
+=======
+    required String semanticsLabel,
+    bool usesDefaultAlignment = true,
+  }) {
+    return _MaterialInspectorButton.iconOnly(
+      onPressed: onPressed,
+      semanticsLabel: semanticsLabel,
+      icon: usesDefaultAlignment ? Icons.arrow_right : Icons.arrow_left,
+>>>>>>> cc0734ac716fbb8b90f3f9db8020958b1553afa7
       isDarkTheme: _isDarkTheme(context),
     );
   }
@@ -965,12 +982,20 @@ class _MaterialAppState extends State<MaterialApp> {
   Widget _tapBehaviorButtonBuilder(
     BuildContext context, {
     required VoidCallback onPressed,
+<<<<<<< HEAD
     required String semanticLabel,
+=======
+    required String semanticsLabel,
+>>>>>>> cc0734ac716fbb8b90f3f9db8020958b1553afa7
     required bool selectionOnTapEnabled,
   }) {
     return _MaterialInspectorButton.toggle(
       onPressed: onPressed,
+<<<<<<< HEAD
       semanticLabel: semanticLabel,
+=======
+      semanticsLabel: semanticsLabel,
+>>>>>>> cc0734ac716fbb8b90f3f9db8020958b1553afa7
       // This unicode icon is also used for the Cupertino-styled button and for
       // DevTools. It should be updated in all 3 places if changed.
       icon: const IconData(0x1F74A),
@@ -1139,17 +1164,6 @@ class _MaterialAppState extends State<MaterialApp> {
   @override
   Widget build(BuildContext context) {
     Widget result = _buildWidgetApp(context);
-    result = Focus(
-      canRequestFocus: false,
-      onKeyEvent: (FocusNode node, KeyEvent event) {
-        if ((event is! KeyDownEvent && event is! KeyRepeatEvent) ||
-            event.logicalKey != LogicalKeyboardKey.escape) {
-          return KeyEventResult.ignored;
-        }
-        return Tooltip.dismissAllToolTips() ? KeyEventResult.handled : KeyEventResult.ignored;
-      },
-      child: result,
-    );
     assert(() {
       if (widget.debugShowMaterialGrid) {
         result = GridPaper(
@@ -1172,7 +1186,11 @@ class _MaterialAppState extends State<MaterialApp> {
 class _MaterialInspectorButton extends InspectorButton {
   const _MaterialInspectorButton.filled({
     required super.onPressed,
+<<<<<<< HEAD
     required super.semanticLabel,
+=======
+    required super.semanticsLabel,
+>>>>>>> cc0734ac716fbb8b90f3f9db8020958b1553afa7
     required super.icon,
     required this.isDarkTheme,
     super.buttonKey,
@@ -1180,7 +1198,11 @@ class _MaterialInspectorButton extends InspectorButton {
 
   const _MaterialInspectorButton.toggle({
     required super.onPressed,
+<<<<<<< HEAD
     required super.semanticLabel,
+=======
+    required super.semanticsLabel,
+>>>>>>> cc0734ac716fbb8b90f3f9db8020958b1553afa7
     required super.icon,
     required this.isDarkTheme,
     super.toggledOn,
@@ -1188,7 +1210,11 @@ class _MaterialInspectorButton extends InspectorButton {
 
   const _MaterialInspectorButton.iconOnly({
     required super.onPressed,
+<<<<<<< HEAD
     required super.semanticLabel,
+=======
+    required super.semanticsLabel,
+>>>>>>> cc0734ac716fbb8b90f3f9db8020958b1553afa7
     required super.icon,
     required this.isDarkTheme,
   }) : super.iconOnly();
@@ -1210,7 +1236,11 @@ class _MaterialInspectorButton extends InspectorButton {
       padding: _buttonPadding,
       constraints: _buttonConstraints,
       style: _selectionButtonsIconStyle(context),
+<<<<<<< HEAD
       icon: Icon(icon, semanticLabel: semanticLabel),
+=======
+      icon: Icon(icon, semanticLabel: semanticsLabel),
+>>>>>>> cc0734ac716fbb8b90f3f9db8020958b1553afa7
     );
   }
 
@@ -1221,14 +1251,31 @@ class _MaterialInspectorButton extends InspectorButton {
     return IconButton.styleFrom(
       foregroundColor: foreground,
       backgroundColor: background,
+<<<<<<< HEAD
       side:
           variant == InspectorButtonVariant.toggle && !toggledOn!
               ? BorderSide(color: foreground)
               : null,
+=======
+      side: _borderSide(color: foreground),
+>>>>>>> cc0734ac716fbb8b90f3f9db8020958b1553afa7
       tapTargetSize: MaterialTapTargetSize.padded,
     );
   }
 
+<<<<<<< HEAD
+=======
+  BorderSide? _borderSide({required Color color}) {
+    switch (variant) {
+      case InspectorButtonVariant.filled:
+      case InspectorButtonVariant.iconOnly:
+        return null;
+      case InspectorButtonVariant.toggle:
+        return toggledOn == false ? BorderSide(color: color) : null;
+    }
+  }
+
+>>>>>>> cc0734ac716fbb8b90f3f9db8020958b1553afa7
   @override
   Color foregroundColor(BuildContext context) {
     final Color primaryColor = _primaryColor(context);

@@ -364,7 +364,7 @@ std::shared_ptr<Contents> Paint::WithColorFilter(
 
 std::shared_ptr<FilterContents> Paint::MaskBlurDescriptor::CreateMaskBlur(
     std::shared_ptr<TextureContents> texture_contents,
-    RectGeometry* rect_geom) const {
+    FillRectGeometry* rect_geom) const {
   Scalar expand_amount = GaussianBlurFilterContents::CalculateBlurRadius(
       GaussianBlurFilterContents::ScaleSigma(sigma.sigma));
   texture_contents->SetSourceRect(
@@ -376,16 +376,16 @@ std::shared_ptr<FilterContents> Paint::MaskBlurDescriptor::CreateMaskBlur(
   if (coverage) {
     texture_contents->SetDestinationRect(
         coverage.value().Expand(expand_amount, expand_amount));
-    *rect_geom = RectGeometry(coverage.value());
+    *rect_geom = FillRectGeometry(coverage.value());
     geometry = rect_geom;
   }
   mask->SetGeometry(geometry);
   auto descriptor = texture_contents->GetSamplerDescriptor();
   texture_contents->SetSamplerDescriptor(descriptor);
   std::shared_ptr<FilterContents> blurred_mask =
-      FilterContents::MakeGaussianBlur(FilterInput::Make(mask), sigma, sigma,
-                                       Entity::TileMode::kDecal, style,
-                                       geometry);
+      FilterContents::MakeGaussianBlur(
+          FilterInput::Make(mask), sigma, sigma, Entity::TileMode::kDecal,
+          /*bounds=*/std::nullopt, style, geometry);
 
   return ColorFilterContents::MakeBlend(
       BlendMode::kSrcIn,
@@ -396,13 +396,14 @@ std::shared_ptr<FilterContents> Paint::MaskBlurDescriptor::CreateMaskBlur(
     std::shared_ptr<ColorSourceContents> color_source_contents,
     const flutter::DlColorFilter* color_filter,
     bool invert_colors,
-    RectGeometry* rect_geom) const {
+    FillRectGeometry* rect_geom) const {
   // If it's a solid color then we can just get  away with doing one Gaussian
   // blur. The color filter will always be applied on the CPU.
   if (color_source_contents->IsSolidColor()) {
     return FilterContents::MakeGaussianBlur(
         FilterInput::Make(color_source_contents), sigma, sigma,
-        Entity::TileMode::kDecal, style, color_source_contents->GetGeometry());
+        Entity::TileMode::kDecal, /*bounds=*/std::nullopt, style,
+        color_source_contents->GetGeometry());
   }
 
   /// 1. Create an opaque white mask of the original geometry.
@@ -414,8 +415,8 @@ std::shared_ptr<FilterContents> Paint::MaskBlurDescriptor::CreateMaskBlur(
   /// 2. Blur the mask.
 
   auto blurred_mask = FilterContents::MakeGaussianBlur(
-      FilterInput::Make(mask), sigma, sigma, Entity::TileMode::kDecal, style,
-      color_source_contents->GetGeometry());
+      FilterInput::Make(mask), sigma, sigma, Entity::TileMode::kDecal,
+      /*bounds=*/std::nullopt, style, color_source_contents->GetGeometry());
 
   /// 3. Replace the geometry of the original color source with a rectangle that
   ///    covers the full region of the blurred mask. Note that geometry is in
@@ -425,7 +426,7 @@ std::shared_ptr<FilterContents> Paint::MaskBlurDescriptor::CreateMaskBlur(
   if (!expanded_local_bounds.has_value()) {
     expanded_local_bounds = Rect();
   }
-  *rect_geom = RectGeometry(expanded_local_bounds.value());
+  *rect_geom = FillRectGeometry(expanded_local_bounds.value());
   color_source_contents->SetGeometry(rect_geom);
   std::shared_ptr<Contents> color_contents = color_source_contents;
 
@@ -458,9 +459,9 @@ std::shared_ptr<FilterContents> Paint::MaskBlurDescriptor::CreateMaskBlur(
         Vector2(ctm.GetBasisX().GetLength(), ctm.GetBasisY().GetLength());
   }
   if (is_solid_color) {
-    return FilterContents::MakeGaussianBlur(input, Sigma(blur_sigma.x),
-                                            Sigma(blur_sigma.y),
-                                            Entity::TileMode::kDecal, style);
+    return FilterContents::MakeGaussianBlur(
+        input, Sigma(blur_sigma.x), Sigma(blur_sigma.y),
+        Entity::TileMode::kDecal, /*bounds=*/std::nullopt, style);
   }
   return FilterContents::MakeBorderMaskBlur(input, Sigma(blur_sigma.x),
                                             Sigma(blur_sigma.y), style);

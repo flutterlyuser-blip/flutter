@@ -22,10 +22,19 @@ class SliverEnsureSemanticsExample extends StatefulWidget {
   const SliverEnsureSemanticsExample({super.key});
 
   @override
+<<<<<<< HEAD
   State<SliverEnsureSemanticsExample> createState() => _SliverEnsureSemanticsExampleState();
 }
 
 class _SliverEnsureSemanticsExampleState extends State<SliverEnsureSemanticsExample> {
+=======
+  State<SliverEnsureSemanticsExample> createState() =>
+      _SliverEnsureSemanticsExampleState();
+}
+
+class _SliverEnsureSemanticsExampleState
+    extends State<SliverEnsureSemanticsExample> {
+>>>>>>> cc0734ac716fbb8b90f3f9db8020958b1553afa7
   @override
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
@@ -51,33 +60,75 @@ class _SliverEnsureSemanticsExampleState extends State<SliverEnsureSemanticsExam
                           Semantics(
                             header: true,
                             headingLevel: 3,
+<<<<<<< HEAD
                             child: Text('Steps to reproduce', style: theme.textTheme.headlineSmall),
+=======
+                            child: Text(
+                              'Steps to reproduce',
+                              style: theme.textTheme.headlineSmall,
+                            ),
+>>>>>>> cc0734ac716fbb8b90f3f9db8020958b1553afa7
                           ),
                           const Text('Issue description'),
                           Semantics(
                             header: true,
                             headingLevel: 3,
+<<<<<<< HEAD
                             child: Text('Expected Results', style: theme.textTheme.headlineSmall),
+=======
+                            child: Text(
+                              'Expected Results',
+                              style: theme.textTheme.headlineSmall,
+                            ),
+>>>>>>> cc0734ac716fbb8b90f3f9db8020958b1553afa7
                           ),
                           Semantics(
                             header: true,
                             headingLevel: 3,
+<<<<<<< HEAD
                             child: Text('Actual Results', style: theme.textTheme.headlineSmall),
+=======
+                            child: Text(
+                              'Actual Results',
+                              style: theme.textTheme.headlineSmall,
+                            ),
+>>>>>>> cc0734ac716fbb8b90f3f9db8020958b1553afa7
                           ),
                           Semantics(
                             header: true,
                             headingLevel: 3,
+<<<<<<< HEAD
                             child: Text('Code Sample', style: theme.textTheme.headlineSmall),
+=======
+                            child: Text(
+                              'Code Sample',
+                              style: theme.textTheme.headlineSmall,
+                            ),
+>>>>>>> cc0734ac716fbb8b90f3f9db8020958b1553afa7
                           ),
                           Semantics(
                             header: true,
                             headingLevel: 3,
+<<<<<<< HEAD
                             child: Text('Screenshots', style: theme.textTheme.headlineSmall),
+=======
+                            child: Text(
+                              'Screenshots',
+                              style: theme.textTheme.headlineSmall,
+                            ),
+>>>>>>> cc0734ac716fbb8b90f3f9db8020958b1553afa7
                           ),
                           Semantics(
                             header: true,
                             headingLevel: 3,
+<<<<<<< HEAD
                             child: Text('Logs', style: theme.textTheme.headlineSmall),
+=======
+                            child: Text(
+                              'Logs',
+                              style: theme.textTheme.headlineSmall,
+                            ),
+>>>>>>> cc0734ac716fbb8b90f3f9db8020958b1553afa7
                           ),
                         ],
                       ),
@@ -91,7 +142,14 @@ class _SliverEnsureSemanticsExampleState extends State<SliverEnsureSemanticsExam
               delegate: SliverChildBuilderDelegate(
                 (BuildContext context, int index) {
                   return Card(
+<<<<<<< HEAD
                     child: Padding(padding: const EdgeInsets.all(8.0), child: Text('Item $index')),
+=======
+                    child: Padding(
+                      padding: const EdgeInsets.all(8.0),
+                      child: Text('Item $index'),
+                    ),
+>>>>>>> cc0734ac716fbb8b90f3f9db8020958b1553afa7
                   );
                 },
                 childCount: 50,
@@ -105,7 +163,14 @@ class _SliverEnsureSemanticsExampleState extends State<SliverEnsureSemanticsExam
                   child: Card(
                     child: Padding(
                       padding: const EdgeInsets.all(8.0),
+<<<<<<< HEAD
                       child: Semantics(header: true, child: const Text('Footer 1')),
+=======
+                      child: Semantics(
+                        header: true,
+                        child: const Text('Footer 1'),
+                      ),
+>>>>>>> cc0734ac716fbb8b90f3f9db8020958b1553afa7
                     ),
                   ),
                 ),
@@ -118,7 +183,14 @@ class _SliverEnsureSemanticsExampleState extends State<SliverEnsureSemanticsExam
                   child: Card(
                     child: Padding(
                       padding: const EdgeInsets.all(8.0),
+<<<<<<< HEAD
                       child: Semantics(header: true, child: const Text('Footer 2')),
+=======
+                      child: Semantics(
+                        header: true,
+                        child: const Text('Footer 2'),
+                      ),
+>>>>>>> cc0734ac716fbb8b90f3f9db8020958b1553afa7
                     ),
                   ),
                 ),
@@ -138,8 +210,19 @@ class _SliverEnsureSemanticsExampleState extends State<SliverEnsureSemanticsExam
                   index: 54,
                   child: OverflowBar(
                     children: <Widget>[
+<<<<<<< HEAD
                       TextButton(onPressed: () {}, child: const Text('Button 1')),
                       TextButton(onPressed: () {}, child: const Text('Button 2')),
+=======
+                      TextButton(
+                        onPressed: () {},
+                        child: const Text('Button 1'),
+                      ),
+                      TextButton(
+                        onPressed: () {},
+                        child: const Text('Button 2'),
+                      ),
+>>>>>>> cc0734ac716fbb8b90f3f9db8020958b1553afa7
                     ],
                   ),
                 ),
@@ -154,7 +237,12 @@ class _SliverEnsureSemanticsExampleState extends State<SliverEnsureSemanticsExam
               ),
             ),
             SliverEnsureSemantics(
+<<<<<<< HEAD
               sliver: SliverSemanticsList(
+=======
+              sliver: SliverSemantics(
+                role: SemanticsRole.list,
+>>>>>>> cc0734ac716fbb8b90f3f9db8020958b1553afa7
                 sliver: SliverFixedExtentList(
                   itemExtent: 44.0,
                   delegate: SliverChildBuilderDelegate(
@@ -189,6 +277,7 @@ class _SliverEnsureSemanticsExampleState extends State<SliverEnsureSemanticsExam
     );
   }
 }
+<<<<<<< HEAD
 
 // A sliver that assigns the role of SemanticsRole.list to its sliver child.
 class SliverSemanticsList extends SingleChildRenderObjectWidget {
@@ -205,3 +294,5 @@ class RenderSliverSemanticsList extends RenderProxySliver {
     config.role = SemanticsRole.list;
   }
 }
+=======
+>>>>>>> cc0734ac716fbb8b90f3f9db8020958b1553afa7

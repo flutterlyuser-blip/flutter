@@ -38,13 +38,21 @@ void main() {
 
 final class _DefaultFlavorProject extends Project {
   @override
+<<<<<<< HEAD
   final String main = r'''
+=======
+  final main = r'''
+>>>>>>> cc0734ac716fbb8b90f3f9db8020958b1553afa7
     // Irrelevant to this test.
     void main() {}
   ''';
 
   @override
+<<<<<<< HEAD
   final String pubspec = r'''
+=======
+  final pubspec = r'''
+>>>>>>> cc0734ac716fbb8b90f3f9db8020958b1553afa7
   name: test
   environment:
     sdk: ^3.7.0-0
@@ -61,7 +69,11 @@ final class _DefaultFlavorProject extends Project {
   ''';
 
   @override
+<<<<<<< HEAD
   final String test = r'''
+=======
+  final test = r'''
+>>>>>>> cc0734ac716fbb8b90f3f9db8020958b1553afa7
     import 'package:flutter/services.dart';
     import 'package:flutter_test/flutter_test.dart';
 

@@ -64,7 +64,11 @@ class SemanticScrollable extends SemanticRole {
       semanticsObject.updateChildrenPositionAndSize();
 
       final int semanticsId = semanticsObject.id;
+<<<<<<< HEAD
       final Float64List offsets = Float64List(2);
+=======
+      final offsets = Float64List(2);
+>>>>>>> cc0734ac716fbb8b90f3f9db8020958b1553afa7
 
       // Either SemanticsObject.isVerticalScrollContainer or
       // SemanticsObject.isHorizontalScrollContainer should be
@@ -198,7 +202,13 @@ class SemanticScrollable extends SemanticRole {
     // knows how much scrollable content there is.
     if (semanticsObject.isVerticalScrollContainer) {
       _scrollOverflowElement.style
+<<<<<<< HEAD
         ..width = '0px'
+=======
+        // The cross axis size should be non-zero so it is taken into
+        // account in the scrollable elements scrollHeight.
+        ..width = '1px'
+>>>>>>> cc0734ac716fbb8b90f3f9db8020958b1553afa7
         ..height = '${scrollExtentTotal.toStringAsFixed(1)}px';
       semanticsObject
         ..verticalScrollAdjustment = element.scrollTop
@@ -206,7 +216,13 @@ class SemanticScrollable extends SemanticRole {
     } else if (semanticsObject.isHorizontalScrollContainer) {
       _scrollOverflowElement.style
         ..width = '${scrollExtentTotal.toStringAsFixed(1)}px'
+<<<<<<< HEAD
         ..height = '0px';
+=======
+        // The cross axis size should be non-zero so it is taken into
+        // account in the scrollable elements scrollHeight.
+        ..height = '1px';
+>>>>>>> cc0734ac716fbb8b90f3f9db8020958b1553afa7
       semanticsObject
         ..verticalScrollAdjustment = 0.0
         ..horizontalScrollAdjustment = element.scrollLeft;

@@ -13,8 +13,8 @@
 #include <vector>
 
 #include "flutter/fml/macros.h"
+#include "flutter/shell/geometry/geometry.h"
 #include "flutter/shell/platform/common/client_wrapper/include/flutter/plugin_registrar.h"
-#include "flutter/shell/platform/common/geometry.h"
 #include "flutter/shell/platform/embedder/embedder.h"
 #include "flutter/shell/platform/windows/accessibility_bridge_windows.h"
 #include "flutter/shell/platform/windows/flutter_windows_engine.h"
@@ -101,7 +101,7 @@ class FlutterWindowsView : public WindowBindingHandlerDelegate {
   void SendInitialBounds();
 
   // Set the text of the alert, and create it if it does not yet exist.
-  void AnnounceAlert(const std::wstring& text);
+  virtual void AnnounceAlert(const std::wstring& text);
 
   // |WindowBindingHandlerDelegate|
   void OnHighContrastChanged() override;

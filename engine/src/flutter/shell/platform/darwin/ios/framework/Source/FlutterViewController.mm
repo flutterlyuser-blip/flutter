@@ -15,14 +15,18 @@
 #include "flutter/fml/platform/darwin/platform_version.h"
 #include "flutter/runtime/ptrace_check.h"
 #include "flutter/shell/common/thread_host.h"
+#import "flutter/shell/platform/darwin/common/InternalFlutterSwiftCommon/InternalFlutterSwiftCommon.h"
 #import "flutter/shell/platform/darwin/common/framework/Source/FlutterBinaryMessengerRelay.h"
+#import "flutter/shell/platform/darwin/ios/framework/Source/FlutterAppDelegate_Internal.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterChannelKeyResponder.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterEmbedderKeyResponder.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterEngine_Internal.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterKeyPrimaryResponder.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterKeyboardManager.h"
+#import "flutter/shell/platform/darwin/ios/framework/Source/FlutterLaunchEngine.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterPlatformPlugin.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterPlatformViews_Internal.h"
+#import "flutter/shell/platform/darwin/ios/framework/Source/FlutterPluginAppLifeCycleDelegate_internal.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterSharedApplication.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterTextInputDelegate.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterTextInputPlugin.h"
@@ -75,6 +79,7 @@ typedef struct MouseState {
 @property(nonatomic, assign) UIStatusBarStyle statusBarStyle;
 @property(nonatomic, assign) BOOL initialized;
 @property(nonatomic, assign) BOOL engineNeedsLaunch;
+@property(nonatomic, assign) BOOL awokenFromNib;
 
 @property(nonatomic, readwrite, getter=isDisplayingFlutterUI) BOOL displayingFlutterUI;
 @property(nonatomic, assign) BOOL isHomeIndicatorHidden;
@@ -96,7 +101,6 @@ typedef struct MouseState {
  * Whether we should ignore viewport metrics updates during rotation transition.
  */
 @property(nonatomic, assign) BOOL shouldIgnoreViewportMetricsUpdatesDuringRotation;
-
 /**
  * Keyboard animation properties
  */
@@ -125,6 +129,10 @@ typedef struct MouseState {
 /// With this VSyncClient, it can correct the delivery frame rate of touch events to let it keep
 /// the same with frame rate of rendering.
 @property(nonatomic, strong) VSyncClient* touchRateCorrectionVSyncClient;
+
+/// The size of the FlutterView's frame, as determined by auto-layout,
+/// before Flutter's custom auto-resizing constraints are applied.
+@property(nonatomic, assign) CGSize sizeBeforeAutoResized;
 
 /*
  * Mouse and trackpad gesture recognizers
@@ -180,12 +188,14 @@ typedef struct MouseState {
   if (self) {
     _viewOpaque = YES;
     if (engine.viewController) {
-      FML_LOG(ERROR) << "The supplied FlutterEngine " << [[engine description] UTF8String]
-                     << " is already used with FlutterViewController instance "
-                     << [[engine.viewController description] UTF8String]
-                     << ". One instance of the FlutterEngine can only be attached to one "
-                        "FlutterViewController at a time. Set FlutterEngine.viewController "
-                        "to nil before attaching it to another FlutterViewController.";
+      NSString* errorMessage =
+          [NSString stringWithFormat:
+                        @"The supplied FlutterEngine %@ is already used with FlutterViewController "
+                         "instance %@. One instance of the FlutterEngine can only be attached to "
+                         "one FlutterViewController at a time. Set FlutterEngine.viewController to "
+                         "nil before attaching it to another FlutterViewController.",
+                        engine.description, engine.viewController.description];
+      [FlutterLogger logError:errorMessage];
     }
     _engine = engine;
     _engineNeedsLaunch = NO;
@@ -241,6 +251,7 @@ typedef struct MouseState {
 
 - (void)awakeFromNib {
   [super awakeFromNib];
+  self.awokenFromNib = YES;
   if (!self.engine) {
     [self sharedSetupWithProject:nil initialRoute:nil];
   }
@@ -252,15 +263,33 @@ typedef struct MouseState {
 
 - (void)sharedSetupWithProject:(nullable FlutterDartProject*)project
                   initialRoute:(nullable NSString*)initialRoute {
-  // Need the project to get settings for the view. Initializing it here means
-  // the Engine class won't initialize it later.
-  if (!project) {
-    project = [[FlutterDartProject alloc] init];
+  id appDelegate = FlutterSharedApplication.application.delegate;
+  FlutterEngine* engine;
+  if ([appDelegate respondsToSelector:@selector(takeLaunchEngine)]) {
+    if (self.nibName) {
+      // Only grab the launch engine if it was created with a nib.
+      // FlutterViewControllers created from nibs can't specify their initial
+      // routes so it's safe to take it.
+      engine = [appDelegate takeLaunchEngine];
+    } else {
+      // If we registered plugins with a FlutterAppDelegate without a xib, throw
+      // away the engine that was registered through the FlutterAppDelegate.
+      // That's not a valid usage of the API.
+      [appDelegate takeLaunchEngine];
+    }
   }
-  FlutterEngine* engine = [[FlutterEngine alloc] initWithName:@"io.flutter"
-                                                      project:project
-                                       allowHeadlessExecution:self.engineAllowHeadlessExecution
-                                           restorationEnabled:self.restorationIdentifier != nil];
+  if (!engine) {
+    // Need the project to get settings for the view. Initializing it here means
+    // the Engine class won't initialize it later.
+    if (!project) {
+      project = [[FlutterDartProject alloc] init];
+    }
+
+    engine = [[FlutterEngine alloc] initWithName:@"io.flutter"
+                                         project:project
+                          allowHeadlessExecution:self.engineAllowHeadlessExecution
+                              restorationEnabled:self.restorationIdentifier != nil];
+  }
   if (!engine) {
     return;
   }
@@ -269,8 +298,36 @@ typedef struct MouseState {
   _engine = engine;
   _flutterView = [[FlutterView alloc] initWithDelegate:_engine
                                                 opaque:_viewOpaque
-                                       enableWideGamut:project.isWideGamutEnabled];
+                                       enableWideGamut:engine.project.isWideGamutEnabled];
   [_engine createShell:nil libraryURI:nil initialRoute:initialRoute];
+
+  // We call this from the FlutterViewController instead of the FlutterEngine directly because this
+  // is only needed when the FlutterEngine is implicit. If it's not implicit there's no need for
+  // them to have a callback to expose the engine since they created the FlutterEngine directly.
+  // This is the earliest this can be called because it depends on the shell being created.
+  BOOL performedCallback = [_engine performImplicitEngineCallback];
+
+  // TODO(vashworth): Deprecate, see https://github.com/flutter/flutter/issues/176424
+  if ([FlutterSharedApplication.application.delegate
+          respondsToSelector:@selector(pluginRegistrant)]) {
+    NSObject<FlutterPluginRegistrant>* pluginRegistrant =
+        [FlutterSharedApplication.application.delegate performSelector:@selector(pluginRegistrant)];
+    [pluginRegistrant registerWithRegistry:self];
+    performedCallback = YES;
+  }
+  // When migrated to scenes, the FlutterViewController from the storyboard is initialized after the
+  // application launch events. Therefore, plugins may not be registered yet since they're expected
+  // to be registered during the implicit engine callbacks. As a workaround, send the app launch
+  // events after the application callbacks.
+  if (self.awokenFromNib && performedCallback && FlutterSharedApplication.hasSceneDelegate &&
+      [appDelegate isKindOfClass:[FlutterAppDelegate class]]) {
+    id applicationLifeCycleDelegate = ((FlutterAppDelegate*)appDelegate).lifeCycleDelegate;
+    [applicationLifeCycleDelegate
+        sceneFallbackWillFinishLaunchingApplication:FlutterSharedApplication.application];
+    [applicationLifeCycleDelegate
+        sceneFallbackDidFinishLaunchingApplication:FlutterSharedApplication.application];
+  }
+
   _engineNeedsLaunch = YES;
   _ongoingTouches = [[NSMutableSet alloc] init];
 
@@ -323,11 +380,7 @@ typedef struct MouseState {
   if (FlutterSharedApplication.isAvailable) {
     [self setUpApplicationLifecycleNotifications:center];
   } else {
-    if (@available(iOS 13.0, *)) {
-      [self setUpSceneLifecycleNotifications:center];
-    } else {
-      [self setUpApplicationLifecycleNotifications:center];
-    }
+    [self setUpSceneLifecycleNotifications:center];
   }
 
   [center addObserver:self
@@ -380,12 +433,10 @@ typedef struct MouseState {
                  name:UIAccessibilityDarkerSystemColorsStatusDidChangeNotification
                object:nil];
 
-  if (@available(iOS 13.0, *)) {
-    [center addObserver:self
-               selector:@selector(onAccessibilityStatusChanged:)
-                   name:UIAccessibilityOnOffSwitchLabelsDidChangeNotification
-                 object:nil];
-  }
+  [center addObserver:self
+             selector:@selector(onAccessibilityStatusChanged:)
+                 name:UIAccessibilityOnOffSwitchLabelsDidChangeNotification
+               object:nil];
 
   [center addObserver:self
              selector:@selector(onUserSettingsChanged:)
@@ -479,11 +530,7 @@ static UIView* GetViewOrPlaceholder(UIView* existing_view) {
   auto placeholder = [[UIView alloc] init];
 
   placeholder.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-  if (@available(iOS 13.0, *)) {
-    placeholder.backgroundColor = UIColor.systemBackgroundColor;
-  } else {
-    placeholder.backgroundColor = UIColor.whiteColor;
-  }
+  placeholder.backgroundColor = UIColor.systemBackgroundColor;
   placeholder.autoresizesSubviews = YES;
 
   // Only add the label when we know we have failed to enable tracing (and it was necessary).
@@ -538,29 +585,13 @@ static UIView* GetViewOrPlaceholder(UIView* existing_view) {
   return pointer_data;
 }
 
-static void SendFakeTouchEvent(UIScreen* screen,
-                               FlutterEngine* engine,
-                               CGPoint location,
-                               flutter::PointerData::Change change) {
-  const CGFloat scale = screen.scale;
-  flutter::PointerData pointer_data = [[engine viewController] generatePointerDataForFake];
-  pointer_data.physical_x = location.x * scale;
-  pointer_data.physical_y = location.y * scale;
-  auto packet = std::make_unique<flutter::PointerDataPacket>(/*count=*/1);
-  pointer_data.change = change;
-  packet->SetPointerData(0, pointer_data);
-  [engine dispatchPointerDataPacket:std::move(packet)];
-}
-
 - (BOOL)scrollViewShouldScrollToTop:(UIScrollView*)scrollView {
   if (!self.engine) {
     return NO;
   }
-  CGPoint statusBarPoint = CGPointZero;
-  UIScreen* screen = self.flutterScreenIfViewLoaded;
-  if (screen) {
-    SendFakeTouchEvent(screen, self.engine, statusBarPoint, flutter::PointerData::Change::kDown);
-    SendFakeTouchEvent(screen, self.engine, statusBarPoint, flutter::PointerData::Change::kUp);
+  if (self.isViewLoaded) {
+    // Status bar taps before the UI is visible should be ignored.
+    [self.engine onStatusBarTap];
   }
   return NO;
 }
@@ -728,31 +759,21 @@ static void SendFakeTouchEvent(UIScreen* screen,
 }
 
 - (BOOL)stateIsActive {
-  BOOL isActive = YES;
-
+  // [UIApplication sharedApplication API is not available for app extension.
   UIApplication* flutterApplication = FlutterSharedApplication.application;
-  if (flutterApplication) {
-    isActive = [self isApplicationStateMatching:UIApplicationStateActive
-                                withApplication:flutterApplication];
-  } else if (@available(iOS 13.0, *)) {
-    isActive = [self isSceneStateMatching:UISceneActivationStateForegroundActive];
-  }
+  BOOL isActive = flutterApplication
+                      ? [self isApplicationStateMatching:UIApplicationStateActive
+                                         withApplication:flutterApplication]
+                      : [self isSceneStateMatching:UISceneActivationStateForegroundActive];
   return isActive;
 }
 
 - (BOOL)stateIsBackground {
   // [UIApplication sharedApplication API is not available for app extension.
-  // Assume the app is not in the background if we're unable to get the state.
-  BOOL isBackground = NO;
-
   UIApplication* flutterApplication = FlutterSharedApplication.application;
-  if (flutterApplication) {
-    isBackground = [self isApplicationStateMatching:UIApplicationStateBackground
-                                    withApplication:flutterApplication];
-  } else if (@available(iOS 13.0, *)) {
-    isBackground = [self isSceneStateMatching:UISceneActivationStateBackground];
-  }
-  return isBackground;
+  return flutterApplication ? [self isApplicationStateMatching:UIApplicationStateBackground
+                                               withApplication:flutterApplication]
+                            : [self isSceneStateMatching:UISceneActivationStateBackground];
 }
 
 - (BOOL)isApplicationStateMatching:(UIApplicationState)match
@@ -1424,6 +1445,7 @@ static flutter::PointerData::DeviceKind DeviceKindFromTouchType(UITouch* touch) 
   bool firstViewBoundsUpdate = !_viewportMetrics.physical_width;
   _viewportMetrics.device_pixel_ratio = scale;
   [self setViewportMetricsSize];
+  [self checkAndUpdateAutoResizeConstraints];
   [self setViewportMetricsPaddings];
   [self updateViewportMetricsIfNeeded];
 
@@ -1443,13 +1465,96 @@ static flutter::PointerData::DeviceKind DeviceKindFromTouchType(UITouch* touch) 
         waitForFirstFrameSync:timeout
                      callback:^(BOOL didTimeout) {
                        if (didTimeout) {
-                         FML_LOG(INFO)
-                             << "Timeout waiting for the first frame to render. This may happen in "
-                                "unoptimized builds. If this is a release build, you should load a "
-                                "less complex frame to avoid the timeout.";
+                         [FlutterLogger logInfo:@"Timeout waiting for the first frame to render. "
+                                                 "This may happen in unoptimized builds. If this is"
+                                                 "a release build, you should load a less complex "
+                                                 "frame to avoid the timeout."];
                        }
                      }];
   }
+}
+
+- (BOOL)isAutoResizable {
+  return self.flutterView.autoResizable;
+}
+
+- (void)setAutoResizable:(BOOL)value {
+  self.flutterView.autoResizable = value;
+  self.flutterView.contentMode = UIViewContentModeCenter;
+}
+
+- (void)checkAndUpdateAutoResizeConstraints {
+  if (!self.isAutoResizable) {
+    return;
+  }
+
+  [self updateAutoResizeConstraints];
+}
+
+/**
+ * Updates the FlutterAutoResizeLayoutConstraints based on the view's
+ * current frame.
+ *
+ * This method is invoked during viewDidLayoutSubviews, at which point the
+ * view has completed its subview layout and applied any existing Auto Layout
+ * constraints.
+ *
+ * Initially, the view's frame is used to determine the maximum size allowed
+ * by the native layout system. This size is then used to establish the viewport
+ * constraints for the Flutter engine.
+ *
+ * A critical consideration is that this initial frame-based sizing is only
+ * applicable if FlutterAutoResizeLayoutConstraints have not yet been applied
+ * by Flutter. Once Flutter applies its own FlutterAutoResizeLayoutConstraints,
+ * these constraints will subsequently dictate the view's frame.
+ *
+ * This interaction imposes a limitation: native layout constraints that are
+ * updated after Flutter has applied its auto-resize constraints may not
+ * function as expected or properly influence the FlutterView's size.
+ */
+- (void)updateAutoResizeConstraints {
+  BOOL hasBeenAutoResized = NO;
+  for (NSLayoutConstraint* constraint in self.view.constraints) {
+    if ([constraint isKindOfClass:[FlutterAutoResizeLayoutConstraint class]]) {
+      hasBeenAutoResized = YES;
+      break;
+    }
+  }
+  if (!hasBeenAutoResized) {
+    self.sizeBeforeAutoResized = self.view.frame.size;
+  }
+
+  CGFloat maxWidth = self.sizeBeforeAutoResized.width;
+  CGFloat maxHeight = self.sizeBeforeAutoResized.height;
+  CGFloat minWidth = self.sizeBeforeAutoResized.width;
+  CGFloat minHeight = self.sizeBeforeAutoResized.height;
+
+  // maxWidth or maxHeight may be 0 when the width/height are ambiguous, eg. for
+  // unsized widgets
+  if (maxWidth == 0) {
+    maxWidth = CGFLOAT_MAX;
+    [FlutterLogger
+        logWarning:
+            @"Warning: The outermost widget in the autoresizable Flutter view is unsized or has "
+            @"ambiguous dimensions, causing the host native view's width to be 0. The autoresizing "
+            @"logic is setting the viewport constraint to unbounded DBL_MAX to prevent "
+            @"rendering failure. Please ensure your top-level Flutter widget has explicit "
+            @"constraints (e.g., using SizedBox or Container)."];
+  }
+  if (maxHeight == 0) {
+    maxHeight = CGFLOAT_MAX;
+    [FlutterLogger
+        logWarning:
+            @"Warning: The outermost widget in the autoresizable Flutter view is unsized or has "
+            @"ambiguous dimensions, causing the host native view's width to be 0. The autoresizing "
+            @"logic is setting the viewport constraint to unbounded DBL_MAX to prevent "
+            @"rendering failure. Please ensure your top-level Flutter widget has explicit "
+            @"constraints (e.g., using SizedBox or Container)."];
+  }
+  _viewportMetrics.physical_min_width_constraint = minWidth * _viewportMetrics.device_pixel_ratio;
+  _viewportMetrics.physical_max_width_constraint = maxWidth * _viewportMetrics.device_pixel_ratio;
+  _viewportMetrics.physical_min_height_constraint = minHeight * _viewportMetrics.device_pixel_ratio;
+  _viewportMetrics.physical_max_height_constraint = maxHeight * _viewportMetrics.device_pixel_ratio;
 }
 
 - (void)viewSafeAreaInsetsDidChange {
@@ -1468,6 +1573,11 @@ static flutter::PointerData::DeviceKind DeviceKindFromTouchType(UITouch* touch) 
   CGFloat scale = screen.scale;
   _viewportMetrics.physical_width = self.view.bounds.size.width * scale;
   _viewportMetrics.physical_height = self.view.bounds.size.height * scale;
+  // TODO(louisehsu): update for https://github.com/flutter/flutter/issues/169147
+  _viewportMetrics.physical_min_width_constraint = _viewportMetrics.physical_width;
+  _viewportMetrics.physical_max_width_constraint = _viewportMetrics.physical_width;
+  _viewportMetrics.physical_min_height_constraint = _viewportMetrics.physical_height;
+  _viewportMetrics.physical_max_height_constraint = _viewportMetrics.physical_height;
 }
 
 // Set _viewportMetrics physical paddings.
@@ -1592,20 +1702,6 @@ static flutter::PointerData::DeviceKind DeviceKindFromTouchType(UITouch* touch) 
   if ([self isKeyboardNotificationForDifferentView:notification]) {
     return YES;
   }
-
-  if (@available(iOS 13.0, *)) {
-    // noop
-  } else {
-    // If OS version is less than 13, ignore notification if the app is in the background
-    // or is transitioning from the background. In older versions, when switching between
-    // apps with the keyboard open in the secondary app, notifications are sent when
-    // the app is in the background/transitioning from background as if they belong
-    // to the app and as if the keyboard is showing even though it is not.
-    if (self.isKeyboardInOrTransitioningFromBackground) {
-      return YES;
-    }
-  }
-
   return NO;
 }
 
@@ -1904,34 +2000,6 @@ static flutter::PointerData::DeviceKind DeviceKindFromTouchType(UITouch* touch) 
   [self.keyboardManager handlePress:press nextAction:next];
 }
 
-- (void)sendDeepLinkToFramework:(NSURL*)url completionHandler:(void (^)(BOOL success))completion {
-  __weak FlutterViewController* weakSelf = self;
-  [self.engine
-      waitForFirstFrame:3.0
-               callback:^(BOOL didTimeout) {
-                 if (didTimeout) {
-                   FML_LOG(ERROR) << "Timeout waiting for the first frame when launching an URL.";
-                   completion(NO);
-                 } else {
-                   // invove the method and get the result
-                   [weakSelf.engine.navigationChannel
-                       invokeMethod:@"pushRouteInformation"
-                          arguments:@{
-                            @"location" : url.absoluteString ?: [NSNull null],
-                          }
-                             result:^(id _Nullable result) {
-                               BOOL success =
-                                   [result isKindOfClass:[NSNumber class]] && [result boolValue];
-                               if (!success) {
-                                 // Logging the error if the result is not successful
-                                 FML_LOG(ERROR) << "Failed to handle route information in Flutter.";
-                               }
-                               completion(success);
-                             }];
-                 }
-               }];
-}
-
 // The documentation for presses* handlers (implemented below) is entirely
 // unclear about how to handle the case where some, but not all, of the presses
 // are handled here. I've elected to call super separately for each of the
@@ -1971,7 +2039,7 @@ static flutter::PointerData::DeviceKind DeviceKindFromTouchType(UITouch* touch) 
   if (@available(iOS 13.4, *)) {
     __weak FlutterViewController* weakSelf = self;
     for (UIPress* press in presses) {
-      [self handlePressEvent:[[FlutterUIPressProxy alloc] initWithPress:press withEvent:event]
+      [self handlePressEvent:[[FlutterUIPressProxy alloc] initWithPress:press event:event]
                   nextAction:^() {
                     [weakSelf superPressesBegan:[NSSet setWithObject:press] withEvent:event];
                   }];
@@ -1986,7 +2054,7 @@ static flutter::PointerData::DeviceKind DeviceKindFromTouchType(UITouch* touch) 
   if (@available(iOS 13.4, *)) {
     __weak FlutterViewController* weakSelf = self;
     for (UIPress* press in presses) {
-      [self handlePressEvent:[[FlutterUIPressProxy alloc] initWithPress:press withEvent:event]
+      [self handlePressEvent:[[FlutterUIPressProxy alloc] initWithPress:press event:event]
                   nextAction:^() {
                     [weakSelf superPressesChanged:[NSSet setWithObject:press] withEvent:event];
                   }];
@@ -2001,7 +2069,7 @@ static flutter::PointerData::DeviceKind DeviceKindFromTouchType(UITouch* touch) 
   if (@available(iOS 13.4, *)) {
     __weak FlutterViewController* weakSelf = self;
     for (UIPress* press in presses) {
-      [self handlePressEvent:[[FlutterUIPressProxy alloc] initWithPress:press withEvent:event]
+      [self handlePressEvent:[[FlutterUIPressProxy alloc] initWithPress:press event:event]
                   nextAction:^() {
                     [weakSelf superPressesEnded:[NSSet setWithObject:press] withEvent:event];
                   }];
@@ -2016,7 +2084,7 @@ static flutter::PointerData::DeviceKind DeviceKindFromTouchType(UITouch* touch) 
   if (@available(iOS 13.4, *)) {
     __weak FlutterViewController* weakSelf = self;
     for (UIPress* press in presses) {
-      [self handlePressEvent:[[FlutterUIPressProxy alloc] initWithPress:press withEvent:event]
+      [self handlePressEvent:[[FlutterUIPressProxy alloc] initWithPress:press event:event]
                   nextAction:^() {
                     [weakSelf superPressesCancelled:[NSSet setWithObject:press] withEvent:event];
                   }];
@@ -2076,24 +2144,14 @@ static flutter::PointerData::DeviceKind DeviceKindFromTouchType(UITouch* touch) 
       [self requestGeometryUpdateForWindowScenes:scenes];
     } else {
       UIInterfaceOrientationMask currentInterfaceOrientation = 0;
-      if (@available(iOS 13.0, *)) {
-        UIWindowScene* windowScene = self.flutterWindowSceneIfViewLoaded;
-        if (!windowScene) {
-          FML_LOG(WARNING)
-              << "Accessing the interface orientation when the window scene is unavailable.";
-          return;
-        }
-        currentInterfaceOrientation = 1 << windowScene.interfaceOrientation;
-      } else {
-        UIApplication* flutterApplication = FlutterSharedApplication.application;
-        if (flutterApplication) {
-          currentInterfaceOrientation = 1 << [flutterApplication statusBarOrientation];
-        } else {
-          FML_LOG(ERROR) << "Application based status bar orentiation update is not supported in "
-                            "app extension. Orientation: "
-                         << currentInterfaceOrientation;
-        }
+      UIWindowScene* windowScene = self.flutterWindowSceneIfViewLoaded;
+      if (!windowScene) {
+        [FlutterLogger
+            logWarning:
+                @"Accessing the interface orientation when the window scene is unavailable."];
+        return;
       }
+      currentInterfaceOrientation = 1 << windowScene.interfaceOrientation;
       if (!(self.orientationPreferences & currentInterfaceOrientation)) {
         [UIViewController attemptRotationToDeviceOrientation];
         // Force orientation switch if the current orientation is not allowed
@@ -2200,11 +2258,7 @@ static flutter::PointerData::DeviceKind DeviceKindFromTouchType(UITouch* touch) 
 }
 
 + (BOOL)accessibilityIsOnOffSwitchLabelsEnabled {
-  if (@available(iOS 13, *)) {
-    return UIAccessibilityIsOnOffSwitchLabelsEnabled();
-  } else {
-    return NO;
-  }
+  return UIAccessibilityIsOnOffSwitchLabelsEnabled();
 }
 
 #pragma mark - Set user settings
@@ -2212,6 +2266,12 @@ static flutter::PointerData::DeviceKind DeviceKindFromTouchType(UITouch* touch) 
 - (void)traitCollectionDidChange:(UITraitCollection*)previousTraitCollection {
   [super traitCollectionDidChange:previousTraitCollection];
   [self onUserSettingsChanged:nil];
+
+  // Since this method can get triggered by changes in device orientation, reset and recalculate the
+  // instrinsic size.
+  if (self.isAutoResizable) {
+    [self.flutterView resetIntrinsicContentSize];
+  }
 }
 
 - (void)onUserSettingsChanged:(NSNotification*)notification {
@@ -2228,7 +2288,7 @@ static flutter::PointerData::DeviceKind DeviceKindFromTouchType(UITouch* touch) 
 - (CGFloat)textScaleFactor {
   UIApplication* flutterApplication = FlutterSharedApplication.application;
   if (flutterApplication == nil) {
-    FML_LOG(WARNING) << "Dynamic content size update is not supported in app extension.";
+    [FlutterLogger logWarning:@"Dynamic content size update is not supported in app extension."];
     return 1.0;
   }
 
@@ -2296,14 +2356,10 @@ static flutter::PointerData::DeviceKind DeviceKindFromTouchType(UITouch* touch) 
 // is understood by the Flutter framework. See the settings
 // system channel for more information.
 - (NSString*)brightnessMode {
-  if (@available(iOS 13, *)) {
-    UIUserInterfaceStyle style = self.traitCollection.userInterfaceStyle;
+  UIUserInterfaceStyle style = self.traitCollection.userInterfaceStyle;
 
-    if (style == UIUserInterfaceStyleDark) {
-      return @"dark";
-    } else {
-      return @"light";
-    }
+  if (style == UIUserInterfaceStyleDark) {
+    return @"dark";
   } else {
     return @"light";
   }
@@ -2313,14 +2369,10 @@ static flutter::PointerData::DeviceKind DeviceKindFromTouchType(UITouch* touch) 
 // understood by the Flutter framework. See the settings system channel for more
 // information.
 - (NSString*)contrastMode {
-  if (@available(iOS 13, *)) {
-    UIAccessibilityContrast contrast = self.traitCollection.accessibilityContrast;
+  UIAccessibilityContrast contrast = self.traitCollection.accessibilityContrast;
 
-    if (contrast == UIAccessibilityContrastHigh) {
-      return @"high";
-    } else {
-      return @"normal";
-    }
+  if (contrast == UIAccessibilityContrastHigh) {
+    return @"high";
   } else {
     return @"normal";
   }
@@ -2707,6 +2759,10 @@ static flutter::PointerData::DeviceKind DeviceKindFromTouchType(UITouch* touch) 
 
 - (FlutterRestorationPlugin*)restorationPlugin {
   return self.engine.restorationPlugin;
+}
+
+- (FlutterTextInputPlugin*)textInputPlugin {
+  return self.engine.textInputPlugin;
 }
 
 @end

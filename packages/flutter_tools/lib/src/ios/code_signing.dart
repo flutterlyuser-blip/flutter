@@ -2,6 +2,9 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+/// @docImport 'application_package.dart';
+library;
+
 import 'dart:async';
 
 import 'package:process/process.dart';
@@ -17,18 +20,18 @@ import '../base/terminal.dart';
 import '../convert.dart' show utf8;
 import 'plist_parser.dart';
 
-const String _developmentTeamBuildSettingName = 'DEVELOPMENT_TEAM';
-const String _codeSignStyleBuildSettingName = 'CODE_SIGN_STYLE';
-const String _provisioningProfileSpecifierBuildSettingName = 'PROVISIONING_PROFILE_SPECIFIER';
-const String _provisioningProfileBuildSettingName = 'PROVISIONING_PROFILE';
+const _developmentTeamBuildSettingName = 'DEVELOPMENT_TEAM';
+const _codeSignStyleBuildSettingName = 'CODE_SIGN_STYLE';
+const _provisioningProfileSpecifierBuildSettingName = 'PROVISIONING_PROFILE_SPECIFIER';
+const _provisioningProfileBuildSettingName = 'PROVISIONING_PROFILE';
 
-const String _codeSignSelectionCanceled =
-    'Code-signing setup canceled. Your changes have not been saved.';
+const _codeSignSelectionCanceled = 'Code-signing setup canceled. Your changes have not been saved.';
 
 /// User message when no development certificates are found in the keychain.
 ///
 /// The user likely never did any iOS development.
-const String noCertificatesInstruction = '''
+const noCertificatesInstruction =
+    '''
 ════════════════════════════════════════════════════════════════════════════════
 No valid code signing certificates were found
 You can connect to your Apple Developer account by signing in with your Apple ID
@@ -48,7 +51,8 @@ Or run on an iOS simulator without code signing
 /// User message when there are no provisioning profile for the current app bundle identifier.
 ///
 /// The user did iOS development but never on this project and/or device.
-const String noProvisioningProfileInstruction = '''
+const noProvisioningProfileInstruction =
+    '''
 ════════════════════════════════════════════════════════════════════════════════
 No Provisioning Profile was found for your project's Bundle Identifier or your\u0020
 device. You can create a new Provisioning Profile for your project in Xcode for\u0020
@@ -67,7 +71,8 @@ Or run on an iOS simulator without code signing
 /// Fallback error message for signing issues.
 ///
 /// Couldn't auto sign the app but can likely solved by retracing the signing flow in Xcode.
-const String noDevelopmentTeamInstruction = '''
+const noDevelopmentTeamInstruction =
+    '''
 ════════════════════════════════════════════════════════════════════════════════
 Building a deployable iOS app requires a selected Development Team with a\u0020
 Provisioning Profile. Please ensure that a Development Team is selected by:
@@ -78,7 +83,7 @@ For more information, please visit:
 
 Or run on an iOS simulator without code signing
 ════════════════════════════════════════════════════════════════════════════════''';
-const String fixWithDevelopmentTeamInstruction = '''
+const fixWithDevelopmentTeamInstruction = '''
   1- Open the Flutter project's Xcode target with
        open ios/Runner.xcworkspace
   2- Select the 'Runner' project in the navigator then the 'Runner' target
@@ -97,7 +102,7 @@ const String fixWithDevelopmentTeamInstruction = '''
 ///
 /// `  1) 86f7e437faa5a7fce15d1ddcb9eaeaea377667b8 "iPhone Developer: Profile 1 (1111AAAA11)"`
 /// extracts `iPhone Developer: Profile 1 (1111AAAA11)`
-final RegExp _securityFindIdentityDeveloperIdentityExtractionPattern = RegExp(
+final _securityFindIdentityDeveloperIdentityExtractionPattern = RegExp(
   r'^\s*\d+\).+"(.+Develop(ment|er).+)"$',
 );
 
@@ -107,7 +112,7 @@ final RegExp _securityFindIdentityDeveloperIdentityExtractionPattern = RegExp(
 ///
 /// `iPhone Developer: Profile 1 (1111AAAA11)`
 /// extracts `1111AAAA11`
-final RegExp _securityFindIdentityCertificateCnExtractionPattern = RegExp(r'.*\(([a-zA-Z0-9]+)\)');
+final _securityFindIdentityCertificateCnExtractionPattern = RegExp(r'.*\(([a-zA-Z0-9]+)\)');
 
 /// Pattern to extract OU (Organizational Unit) from certificate subject.
 ///
@@ -115,7 +120,7 @@ final RegExp _securityFindIdentityCertificateCnExtractionPattern = RegExp(r'.*\(
 ///
 /// `subject= /UID=A123BC4D5E/CN=Apple Development: Company Development (12ABCD234E)/OU=ABCDE1F2DH/O/O=Company LLC/C=US`
 /// extracts `ABCDE1F2DH`
-final RegExp _certificateOrganizationalUnitExtractionPattern = RegExp(r'OU=([a-zA-Z0-9]+)');
+final _certificateOrganizationalUnitExtractionPattern = RegExp(r'OU=([a-zA-Z0-9]+)');
 
 /// Pattern to extract CN (Common Name) from certificate subject.
 ///
@@ -123,7 +128,7 @@ final RegExp _certificateOrganizationalUnitExtractionPattern = RegExp(r'OU=([a-z
 ///
 /// `subject= /UID=A123BC4D5E/CN=Apple Development: Company Development (12ABCD234E)/OU=ABCDE1F2DH/O/O=Company LLC/C=US`
 /// extracts `Apple Development: Company Development (12ABCD234E)`
-final RegExp _certificateCommonNameExtractionPattern = RegExp(r'CN=([a-zA-Z0-9\s:\(\)]+)');
+final _certificateCommonNameExtractionPattern = RegExp(r'CN=([a-zA-Z0-9\s:\(\)]+)');
 
 /// Given a [BuildableIOSApp], find build settings for either automatic (identity)
 /// or manual (provisioning profile) code-signing.
@@ -136,7 +141,7 @@ final RegExp _certificateCommonNameExtractionPattern = RegExp(r'CN=([a-zA-Z0-9\s
 /// Throws an error if the user cancels identity selection or if no identities
 /// are found.
 ///
-/// Will return null if the `DEVELOPMENT_TEAM` or `PROVISIONING_PROFILE` are
+/// Will return `null` if the `DEVELOPMENT_TEAM` or `PROVISIONING_PROFILE` are
 /// already set in the Xcode project's build settings.
 Future<Map<String, String>?> getCodeSigningIdentityDevelopmentTeamBuildSetting({
   required Map<String, String> buildSettings,
@@ -152,10 +157,15 @@ Future<Map<String, String>?> getCodeSigningIdentityDevelopmentTeamBuildSetting({
   // If the user already has it set in the project build settings itself,
   // continue with that.
   if (_isNotEmpty(buildSettings[_developmentTeamBuildSettingName])) {
-    logger.printStatus(
-      'Automatically signing iOS for device deployment using specified development '
-      'team in Xcode project: ${buildSettings[_developmentTeamBuildSettingName]}',
-    );
+    // Only log "Automatically signing..." if CODE_SIGN_STYLE is Automatic or not set.
+    // If it's Manual, the signing is not automatic.
+    final String? codeSignStyle = buildSettings[_codeSignStyleBuildSettingName];
+    if (codeSignStyle != _CodeSigningStyle.manual.label) {
+      logger.printStatus(
+        'Automatically signing iOS for device deployment using specified development '
+        'team in Xcode project: ${buildSettings[_developmentTeamBuildSettingName]}',
+      );
+    }
     return null;
   }
 
@@ -163,7 +173,7 @@ Future<Map<String, String>?> getCodeSigningIdentityDevelopmentTeamBuildSetting({
     return null;
   }
 
-  final XcodeCodeSigningSettings settings = XcodeCodeSigningSettings(
+  final settings = XcodeCodeSigningSettings(
     config: config,
     logger: logger,
     platform: platform,
@@ -185,7 +195,7 @@ Future<Map<String, String>?> getCodeSigningIdentityDevelopmentTeamBuildSetting({
 /// `ios-signing-cert` is not saved or invalid.
 ///
 /// If `ios-signing-profile` (manual code-signing with a provisioning profile)
-/// is saved instead, returns null.
+/// is saved instead, returns `null`.
 Future<String?> getCodeSigningIdentityDevelopmentTeam({
   required ProcessManager processManager,
   required Platform platform,
@@ -196,7 +206,7 @@ Future<String?> getCodeSigningIdentityDevelopmentTeam({
   required FileSystemUtils fileSystemUtils,
   required PlistParser plistParser,
 }) async {
-  final XcodeCodeSigningSettings settings = XcodeCodeSigningSettings(
+  final settings = XcodeCodeSigningSettings(
     config: config,
     logger: logger,
     platform: platform,
@@ -213,6 +223,32 @@ Future<String?> getCodeSigningIdentityDevelopmentTeam({
   );
 
   return buildSettings?[_developmentTeamBuildSettingName];
+}
+
+/// Returns the standard Provisioning Profiles directory, or null if home directory is unavailable.
+///
+/// Provisioning profiles are stored in `~/Library/Developer/Xcode/UserData/Provisioning Profiles/`
+/// by Xcode. This function constructs the path to this directory.
+///
+/// Returns null if the home directory cannot be determined (e.g., in some CI/CD environments).
+Directory? getProvisioningProfileDirectory({
+  required FileSystemUtils fileSystemUtils,
+  required FileSystem fileSystem,
+}) {
+  final String? homeDir = fileSystemUtils.homeDirPath;
+  if (homeDir == null) {
+    return null;
+  }
+  return fileSystem.directory(
+    fileSystem.path.join(
+      homeDir,
+      'Library',
+      'Developer',
+      'Xcode',
+      'UserData',
+      'Provisioning Profiles',
+    ),
+  );
 }
 
 class XcodeCodeSigningSettings {
@@ -248,14 +284,14 @@ class XcodeCodeSigningSettings {
   /// key in that certificate.
   ///
   /// Example: Apple Development: My Name (ABC1234EFG)
-  static const String kConfigCodeSignCertificate = 'ios-signing-cert';
+  static const kConfigCodeSignCertificate = 'ios-signing-cert';
 
   /// Config key for saved provisioning profile file path. A provisioning profile
   /// sets criteria for who is allowed to sign code, what apps are allowed to be
   /// signed, where and when those apps can be run and how those apps are entitled.
   ///
   /// Example: ~/Library/Developer/Xcode/UserData/Provisioning Profiles/1234567a-bcde-89f0-1234-g56hi567j8kl.mobileprovision
-  static const String kConfigCodeSignProvisioningProfile = 'ios-signing-profile';
+  static const kConfigCodeSignProvisioningProfile = 'ios-signing-profile';
 
   /// Reset both [kConfigCodeSignCertificate] and [kConfigCodeSignProvisioningProfile]
   /// config settings.
@@ -312,7 +348,7 @@ class XcodeCodeSigningSettings {
       }
     }
 
-    final String? savedProfile =
+    final savedProfile =
         _config.getValue(XcodeCodeSigningSettings.kConfigCodeSignProvisioningProfile) as String?;
 
     if (savedProfile != null) {
@@ -320,7 +356,7 @@ class XcodeCodeSigningSettings {
       if (automaticCodeSignStyleOnly) {
         return null;
       }
-      final _ProvisioningProfile? validatedProfile = await _validateSavedProfile(
+      final ProvisioningProfile? validatedProfile = await _validateSavedProfile(
         savedProfile,
         validCodeSigningIdentities,
       );
@@ -337,7 +373,7 @@ class XcodeCodeSigningSettings {
       };
     }
 
-    final String? savedCertChoice =
+    final savedCertChoice =
         _config.getValue(XcodeCodeSigningSettings.kConfigCodeSignCertificate) as String?;
 
     String? identity;
@@ -375,7 +411,7 @@ class XcodeCodeSigningSettings {
     _config.setValue(kConfigCodeSignCertificate, identity);
   }
 
-  void _saveProvisioningProfile(_ProvisioningProfile profile) {
+  void _saveProvisioningProfile(ProvisioningProfile profile) {
     _logger.printStatus('Provisioning Profile "${profile.name}" saved.');
     _config.setValue(kConfigCodeSignProvisioningProfile, profile.filePath);
   }
@@ -400,14 +436,13 @@ class XcodeCodeSigningSettings {
   Future<List<String>> _getSigningIdentities() async {
     String findIdentityStdout;
     try {
-      findIdentityStdout =
-          (await _processUtils.run(<String>[
-            'security',
-            'find-identity',
-            '-p',
-            'codesigning',
-            '-v',
-          ], throwOnError: true)).stdout.trim();
+      findIdentityStdout = (await _processUtils.run(<String>[
+        'security',
+        'find-identity',
+        '-p',
+        'codesigning',
+        '-v',
+      ], throwOnError: true)).stdout.trim();
     } on ProcessException catch (error) {
       _logger.printError('Unexpected failure from find-identity: $error.');
       return <String>[];
@@ -430,7 +465,7 @@ class XcodeCodeSigningSettings {
   /// valid identity/certificate for the profile.
   ///
   /// Returns null if profile cannot be found, parsed, or validated.
-  Future<_ProvisioningProfile?> _validateSavedProfile(
+  Future<ProvisioningProfile?> _validateSavedProfile(
     String savedProfilePath,
     List<String> validCodeSigningIdentities,
   ) async {
@@ -439,7 +474,7 @@ class XcodeCodeSigningSettings {
       _logger.printError('Unable to find saved provisioning profile $savedProfilePath');
       return null;
     }
-    final _ProvisioningProfile? parsedProfile = await _parseProvisioningProfile(savedProfile);
+    final ProvisioningProfile? parsedProfile = await parseProvisioningProfile(savedProfile);
     if (parsedProfile == null) {
       return null;
     }
@@ -456,8 +491,11 @@ class XcodeCodeSigningSettings {
   }
 
   /// Decode and convert a .mobileprovision file to a .plist file and then
-  /// parse the .plist into [_ProvisioningProfile].
-  Future<_ProvisioningProfile?> _parseProvisioningProfile(File provisioningProfileFile) async {
+  /// parse the .plist into [ProvisioningProfile].
+  ///
+  /// This is a public method that can be used by other parts of flutter_tools
+  /// to parse provisioning profiles without pulling in certificate validation logic.
+  Future<ProvisioningProfile?> parseProvisioningProfile(File provisioningProfileFile) async {
     final Directory profilesDirectory = _fileSystem.systemTempDirectory.childDirectory(
       'provisioning_profiles',
     );
@@ -485,7 +523,7 @@ class XcodeCodeSigningSettings {
     }
     try {
       final Map<String, Object> contents = _plistParser.parseFile(decodedProfile.path);
-      return _ProvisioningProfile.fromPlist(
+      return ProvisioningProfile.fromPlist(
         provisioningProfileFile.path,
         contents,
         fileSystem: _fileSystem,
@@ -557,14 +595,13 @@ class XcodeCodeSigningSettings {
     }
     String signingCertificateStdout;
     try {
-      signingCertificateStdout =
-          (await _processUtils.run(<String>[
-            'security',
-            'find-certificate',
-            '-c',
-            signingCertificateId,
-            '-p',
-          ], throwOnError: true)).stdout.trim();
+      signingCertificateStdout = (await _processUtils.run(<String>[
+        'security',
+        'find-certificate',
+        '-c',
+        signingCertificateId,
+        '-p',
+      ], throwOnError: true)).stdout.trim();
     } on ProcessException catch (error) {
       _logger.printError('Unexpected error from security: $error');
       return null;
@@ -627,9 +664,9 @@ class XcodeCodeSigningSettings {
       return;
     }
 
-    final String? savedCertChoice =
+    final savedCertChoice =
         _config.getValue(XcodeCodeSigningSettings.kConfigCodeSignCertificate) as String?;
-    final String? savedProfile =
+    final savedProfile =
         _config.getValue(XcodeCodeSigningSettings.kConfigCodeSignProvisioningProfile) as String?;
 
     if (savedCertChoice != null || savedProfile != null) {
@@ -659,7 +696,7 @@ class XcodeCodeSigningSettings {
         return;
       }
     } else if (style == _CodeSigningStyle.manual) {
-      final List<_ProvisioningProfile> validProvisioningProfiles = await _getProvisioningProfiles();
+      final List<ProvisioningProfile> validProvisioningProfiles = await _getProvisioningProfiles();
       if (validProvisioningProfiles.isEmpty) {
         _logger.printError(
           'No provisioning profiles were found. To learn how to create or download '
@@ -670,7 +707,7 @@ class XcodeCodeSigningSettings {
         _logger.printWarning(_codeSignSelectionCanceled);
         return;
       }
-      final _ProvisioningProfile? profile = await _selectProvisioningProfile(
+      final ProvisioningProfile? profile = await _selectProvisioningProfile(
         validProvisioningProfiles,
       );
       if (profile == null) {
@@ -739,7 +776,7 @@ class XcodeCodeSigningSettings {
       emphasis: true,
     );
     final int count = validCodeSigningIdentities.length;
-    for (int i = 0; i < count; i++) {
+    for (var i = 0; i < count; i++) {
       _logger.printStatus('[${i + 1}] ${validCodeSigningIdentities[i]}');
     }
     final String choice = await _terminal.promptForCharInput(
@@ -768,34 +805,24 @@ class XcodeCodeSigningSettings {
   /// Get list of provisioning profiles from `~/Library/Developer/Xcode/UserData/Provisioning\ Profiles`.
   ///
   /// Only return non-Xcode-managed profiles with matching valid identities.
-  Future<List<_ProvisioningProfile>> _getProvisioningProfiles() async {
-    final String? homeDir = _fileSystemUtils.homeDirPath;
-    if (homeDir == null) {
-      return <_ProvisioningProfile>[];
-    }
-    final Directory profileDirectory = _fileSystem.directory(
-      _fileSystem.path.join(
-        homeDir,
-        'Library',
-        'Developer',
-        'Xcode',
-        'UserData',
-        'Provisioning Profiles',
-      ),
+  Future<List<ProvisioningProfile>> _getProvisioningProfiles() async {
+    final Directory? profileDirectory = getProvisioningProfileDirectory(
+      fileSystemUtils: _fileSystemUtils,
+      fileSystem: _fileSystem,
     );
 
-    if (!profileDirectory.existsSync()) {
-      return <_ProvisioningProfile>[];
+    if (profileDirectory == null || !profileDirectory.existsSync()) {
+      return <ProvisioningProfile>[];
     }
 
     final List<String> validCodeSigningIdentities = await _getSigningIdentities();
 
-    final List<_ProvisioningProfile> profiles = <_ProvisioningProfile>[];
+    final profiles = <ProvisioningProfile>[];
     for (final FileSystemEntity entity in profileDirectory.listSync()) {
       if (entity is! File || _fileSystem.path.extension(entity.path) != '.mobileprovision') {
         continue;
       }
-      final _ProvisioningProfile? profile = await _parseProvisioningProfile(entity);
+      final ProvisioningProfile? profile = await parseProvisioningProfile(entity);
 
       // Xcode managed profiles can't be used for manual code-signing.
       final bool? isXcodeManaged = profile?.isXcodeManaged;
@@ -815,8 +842,8 @@ class XcodeCodeSigningSettings {
   }
 
   /// Prompt the user to select from list of [validatedProfiles].
-  Future<_ProvisioningProfile?> _selectProvisioningProfile(
-    List<_ProvisioningProfile> validatedProfiles,
+  Future<ProvisioningProfile?> _selectProvisioningProfile(
+    List<ProvisioningProfile> validatedProfiles,
   ) async {
     if (validatedProfiles.isEmpty) {
       return null;
@@ -826,8 +853,8 @@ class XcodeCodeSigningSettings {
       '\nValid provisioning profiles available (your choice will be saved):',
       emphasis: true,
     );
-    int count = 1;
-    for (final _ProvisioningProfile profile in validatedProfiles) {
+    var count = 1;
+    for (final profile in validatedProfiles) {
       _logger.printStatus(
         '[$count]: ${profile.name} (${profile.teamIdentifier}) | Expires ${profile.expirationDate}',
       );
@@ -867,27 +894,28 @@ enum _CodeSigningStyle {
   final String label;
 }
 
-class _ProvisioningProfile {
-  _ProvisioningProfile({
+class ProvisioningProfile {
+  ProvisioningProfile({
     required this.filePath,
     required this.name,
+    required this.uuid,
     required this.teamIdentifier,
     required this.expirationDate,
     required this.developerCertificates,
     this.isXcodeManaged,
   });
 
-  factory _ProvisioningProfile.fromPlist(
+  factory ProvisioningProfile.fromPlist(
     String filePath,
     Map<String, Object> data, {
     required FileSystem fileSystem,
   }) {
-    final String? name = data['Name']?.toString();
+    final name = data['Name']?.toString();
     if (name == null) {
       throw Exception('Unable to parse Name value for provisioning profile.');
     }
 
-    List<String> identifiers = <String>[];
+    var identifiers = <String>[];
     if (data case {'TeamIdentifier': final List<Object?> values}) {
       try {
         identifiers = List<String>.from(values);
@@ -899,14 +927,14 @@ class _ProvisioningProfile {
       }
     }
 
-    final String? uuid = data['UUID']?.toString();
+    final uuid = data['UUID']?.toString();
     if (uuid == null) {
       throw Exception('Unable to parse UUID value for provisioning profile.');
     }
 
-    final List<File> certificateFiles = <File>[];
+    final certificateFiles = <File>[];
     if (data case {'DeveloperCertificates': final List<Object?> values}) {
-      for (int i = 0; i < values.length; i++) {
+      for (var i = 0; i < values.length; i++) {
         final Object? obj = values[i];
         if (obj != null && obj is List<int>) {
           final File certFile = fileSystem.systemTempDirectory
@@ -922,15 +950,16 @@ class _ProvisioningProfile {
       throw Exception('Unable to parse DeveloperCertificates value for provisioning profile.');
     }
 
-    final String? expirationDateString = data['ExpirationDate']?.toString();
+    final expirationDateString = data['ExpirationDate']?.toString();
     if (expirationDateString == null) {
       throw Exception('Unable to parse ExpirationDate value for provisioning profile.');
     }
     final DateTime expirationDate = DateTime.parse(expirationDateString);
 
-    return _ProvisioningProfile(
+    return ProvisioningProfile(
       filePath: filePath,
       name: name,
+      uuid: uuid,
       developerCertificates: certificateFiles,
       isXcodeManaged: data['IsXcodeManaged'] is bool? ? data['IsXcodeManaged'] as bool? : null,
       expirationDate: expirationDate,
@@ -940,6 +969,7 @@ class _ProvisioningProfile {
 
   final String filePath;
   final String name;
+  final String uuid;
   final String teamIdentifier;
   final DateTime expirationDate;
   final List<File> developerCertificates;
